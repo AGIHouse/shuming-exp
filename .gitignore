@@ -26,3 +26,6 @@ results.tsv
 .autoresearch-key
 uv.lock
 run.log
+optuna_runs/
+optuna_studies.db
+optuna_studies.db-*

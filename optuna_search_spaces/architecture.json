@@ -1,0 +1,47 @@
+{
+  "study_name": "architecture",
+  "description": "Explore depth, width, head dimension, and window pattern choices.",
+  "direction": "minimize",
+  "sampler": {
+    "name": "random"
+  },
+  "pruner": {
+    "name": "nop"
+  },
+  "params": {
+    "DEPTH": {
+      "type": "categorical",
+      "choices": [
+        6,
+        8,
+        10,
+        12
+      ]
+    },
+    "ASPECT_RATIO": {
+      "type": "categorical",
+      "choices": [
+        48,
+        64,
+        80,
+        96
+      ]
+    },
+    "HEAD_DIM": {
+      "type": "categorical",
+      "choices": [
+        64,
+        128
+      ]
+    },
+    "WINDOW_PATTERN": {
+      "type": "categorical",
+      "choices": [
+        "SSSL",
+        "SLSL",
+        "LLSL",
+        "LLLL"
+      ]
+    }
+  }
+}

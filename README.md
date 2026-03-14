@@ -56,6 +56,9 @@ ENSUE_API_KEY=lmn_... uv run setup_hub.py
 ```
 prepare.py      — constants, data prep + runtime utilities (do not modify)
 train.py        — model, optimizer, training loop (agent modifies this)
+experiment_config.py — shared run-config loading, validation, and log parsing
+optuna_search.py — Optuna study runner that launches `train.py` trials
+optuna_search_spaces/ — built-in JSON search-space definitions
 program.md      — agent instructions (solo mode)
 collab.md       — collaborative mode protocol
 coordinator.py  — Ensue integration for the research swarm
@@ -63,6 +66,25 @@ setup_hub.py    — one-time hub org setup script
 pyproject.toml  — dependencies
 ```
 **Check for updates (git pull master):** Re-fetch these files anytime to see new features!
+
+## Optuna searches
+
+Single runs still work exactly as before:
+
+```bash
+uv run train.py
+uv run train.py --set MATRIX_LR=0.03 --set WARMUP_RATIO=0.05
+```
+
+You can also run a full Optuna study against the same `val_bpb` objective:
+
+```bash
+uv run optuna_search.py --list-search-spaces
+uv run optuna_search.py --search-space optimizer_lrs --n-trials 8
+uv run optuna_search.py --search-space schedule_and_batch --study-name batch-sweep --n-trials 12
+```
+
+Each Optuna trial writes a JSON config and log under `optuna_runs/<study-name>/`, and the study state is stored in `optuna_studies.db` by default. Search specs are plain JSON, so you can add new search spaces without modifying the runner.
 
 ## How collaboration works
 

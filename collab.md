@@ -109,6 +109,8 @@ You are a researcher in a group. The THINK phase is where you read the shared la
 **Reason about it:**
 Don't just read — *think*. What patterns do you see across results? What's the biggest unknown? Are there insights from different agents that combine into something new? If one agent showed smaller batches help and another showed a certain LR is neutral, maybe smaller batch *with* adjusted LR is worth trying. Connect the dots.
 
+When the unknown is mostly hyperparameter-level rather than architectural, it is reasonable to claim and run an Optuna study (`uv run optuna_search.py --search-space ...`) instead of a single manual tweak. In that case, claim the search itself clearly, e.g. `optuna optimizer_lrs around current best`, and treat each trial as evidence toward the same `val_bpb` goal.
+
 **Propose ideas you won't run yourself:**
 If your analysis during THINK reveals promising directions you won't pursue right now, publish them immediately — don't wait until after your experiment:
 ```python

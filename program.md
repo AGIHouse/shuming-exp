@@ -24,8 +24,12 @@ Once you get confirmation, kick off the experimentation.
 
 Each experiment runs on a single GPU. The training script runs for a **fixed time budget of 5 minutes** (wall clock training time, excluding startup/compilation). You launch it simply as: `uv run train.py`.
 
+If you want to test many hyperparameter combinations automatically, you can also launch an Optuna study with `uv run optuna_search.py --search-space <name-or-json>`. Each Optuna trial still evaluates the same 5-minute `val_bpb` objective by spawning `train.py` with a generated config.
+
 **What you CAN do:**
-- Modify `train.py` — this is the only file you edit. Everything is fair game: model architecture, optimizer, hyperparameters, training loop, batch size, model size, etc.
+- Modify `train.py` — this is the main experiment surface. Everything is fair game: model architecture, optimizer, hyperparameters, training loop, batch size, model size, etc.
+- Pass config overrides into `train.py` with `--config-file` or `--set KEY=VALUE`.
+- Run `optuna_search.py` to sweep a named or JSON-defined search space when hyperparameter search is the highest-value next step.
 
 **What you CANNOT do:**
 - Modify `prepare.py`. It is read-only. It contains the fixed evaluation, data loading, tokenizer, and training constants (time budget, sequence length, etc).

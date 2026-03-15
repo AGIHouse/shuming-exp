@@ -1,5 +1,7 @@
 import argparse
 import json
+import os
+import queue
 import subprocess
 import sys
 from pathlib import Path
@@ -54,6 +56,12 @@ def parse_args():
         help="Directory for per-trial configs and logs",
     )
     parser.add_argument(
+        "--n-gpus",
+        type=int,
+        default=1,
+        help="Number of GPUs to use in parallel (1 trial per GPU)",
+    )
+    parser.add_argument(
         "--list-search-spaces",
         action="store_true",
         help="List built-in search specs and exit",
@@ -86,10 +94,12 @@ def load_search_spec(path: Path) -> dict[str, Any]:
     return spec
 
 
-def build_sampler(spec: dict[str, Any], seed: int) -> optuna.samplers.BaseSampler:
+def build_sampler(spec: dict[str, Any], seed: int, n_gpus: int = 1) -> optuna.samplers.BaseSampler:
     sampler_spec = dict(spec.get("sampler") or {})
     sampler_name = str(sampler_spec.pop("name", "tpe")).lower()
     sampler_spec.setdefault("seed", seed)
+    if n_gpus > 1 and sampler_name == "tpe":
+        sampler_spec.setdefault("constant_liar", True)
     if sampler_name == "tpe":
         return optuna.samplers.TPESampler(**sampler_spec)
     if sampler_name == "random":
@@ -162,6 +172,16 @@ def materialize_config(trial: optuna.Trial, search_spec: dict[str, Any]) -> dict
     return overrides
 
 
+_gpu_queue: queue.Queue | None = None
+
+
+def init_gpu_queue(n_gpus: int) -> None:
+    global _gpu_queue
+    _gpu_queue = queue.Queue()
+    for i in range(n_gpus):
+        _gpu_queue.put(i)
+
+
 def run_trial(
     trial: optuna.Trial,
     search_spec: dict[str, Any],
@@ -185,13 +205,29 @@ def run_trial(
     with config_path.open("w") as f:
         json.dump(config_overrides, f, indent=2, sort_keys=True)
 
-    command = [sys.executable, "train.py", "--config-file", str(config_path)]
-    completed = subprocess.run(
-        command,
-        cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
-    )
+    gpu_id = None
+    if _gpu_queue is not None:
+        gpu_id = _gpu_queue.get()
+
+    try:
+        env = os.environ.copy()
+        if gpu_id is not None:
+            env["CUDA_VISIBLE_DEVICES"] = str(gpu_id)
+        trial.set_user_attr("gpu_id", gpu_id if gpu_id is not None else 0)
+
+        command = [sys.executable, "train.py", "--config-file", str(config_path)]
+        print(f"[Trial {trial.number}] GPU {gpu_id} | config: {config_path.name}")
+        completed = subprocess.run(
+            command,
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            env=env,
+        )
+    finally:
+        if _gpu_queue is not None and gpu_id is not None:
+            _gpu_queue.put(gpu_id)
+
     combined_output = completed.stdout + ("\n" + completed.stderr if completed.stderr else "")
 
     log_path = log_dir / f"{trial_name}.log"
@@ -232,12 +268,17 @@ def main():
     output_dir = Path(args.output_dir) if args.output_dir else REPO_ROOT / "optuna_runs" / study_name
     output_dir.mkdir(parents=True, exist_ok=True)
 
+    n_gpus = args.n_gpus
+    if n_gpus > 1:
+        init_gpu_queue(n_gpus)
+        print(f"Parallel mode: {n_gpus} GPUs, constant_liar enabled for TPE")
+
     study = optuna.create_study(
         study_name=study_name,
         storage=args.storage,
         load_if_exists=True,
         direction=search_spec.get("direction", "minimize"),
-        sampler=build_sampler(search_spec, args.seed),
+        sampler=build_sampler(search_spec, args.seed, n_gpus),
         pruner=build_pruner(search_spec),
     )
     study.set_user_attr("search_space_path", str(search_path))
@@ -245,6 +286,7 @@ def main():
     study.optimize(
         lambda trial: run_trial(trial, search_spec, output_dir),
         n_trials=args.n_trials,
+        n_jobs=n_gpus,
         timeout=args.timeout,
     )
 

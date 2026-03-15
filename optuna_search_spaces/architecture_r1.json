@@ -1,0 +1,47 @@
+{
+  "study_name": "architecture-r1",
+  "description": "Architecture search with best optimizer settings from LR round 1 as base.",
+  "direction": "minimize",
+  "sampler": {
+    "name": "tpe",
+    "multivariate": true,
+    "n_startup_trials": 8
+  },
+  "pruner": {
+    "name": "nop"
+  },
+  "base_config": {
+    "EMBEDDING_LR": 1.75,
+    "UNEMBEDDING_LR": 0.007,
+    "MATRIX_LR": 0.038,
+    "SCALAR_LR": 0.8,
+    "WEIGHT_DECAY": 0.1,
+    "ADAM_BETAS": [0.8, 0.98],
+    "WARMDOWN_RATIO": 0.9,
+    "FINAL_LR_FRAC": 0.01,
+    "WARMUP_RATIO": 0.0,
+    "TOTAL_BATCH_SIZE": 131072
+  },
+  "params": {
+    "DEPTH": {
+      "type": "categorical",
+      "choices": [8, 10, 12, 14, 16]
+    },
+    "ASPECT_RATIO": {
+      "type": "categorical",
+      "choices": [32, 40, 48, 56, 64]
+    },
+    "HEAD_DIM": {
+      "type": "categorical",
+      "choices": [64, 128]
+    },
+    "WINDOW_PATTERN": {
+      "type": "categorical",
+      "choices": ["SSSL", "SLSL", "LLSL", "LLLL", "SSLL"]
+    },
+    "DEVICE_BATCH_SIZE": {
+      "type": "categorical",
+      "choices": [32, 64, 128]
+    }
+  }
+}

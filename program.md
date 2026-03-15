@@ -26,10 +26,38 @@ Each experiment runs on a single GPU. The training script runs for a **fixed tim
 
 If you want to test many hyperparameter combinations automatically, you can also launch an Optuna study with `uv run optuna_search.py --search-space <name-or-json>`. Each Optuna trial still evaluates the same 5-minute `val_bpb` objective by spawning `train.py` with a generated config.
 
+### Multi-GPU parallel Optuna
+
+When multiple GPUs are available, use `--n-gpus N` to run N trials in parallel (one trial per GPU):
+
+```
+uv run optuna_search.py --search-space <name-or-json> --n-trials 16 --n-gpus 8
+```
+
+This uses a GPU queue internally — each trial claims the next free GPU, runs `train.py` with `CUDA_VISIBLE_DEVICES` set, and releases the GPU when done. When `--n-gpus > 1`, the TPE sampler automatically enables `constant_liar` so parallel trials diversify their suggestions rather than clustering on the same config.
+
+**Recommended trial counts for multi-GPU:**
+- `n_startup_trials` in the search spec JSON controls how many random trials run before TPE kicks in. Set this to match or exceed `--n-gpus` for the first wave, since all trials in a parallel batch start before any completes.
+- Total trials should be at least `2 * n_gpus` (two waves: one random startup, one TPE-guided).
+- With 8 GPUs, `--n-trials 16` gives two waves in ~12 minutes. `--n-trials 24` gives three waves in ~18 minutes.
+
+### Iterative search loop
+
+The highest-value Optuna workflow is an iterative refinement loop:
+
+1. **Design search space** — create a JSON spec in `optuna_search_spaces/`. Center parameter ranges tightly around the best known values. Use `base_config` to fix parameters you aren't searching.
+2. **Run parallel search** — launch with `--n-gpus 8 --n-trials 16`.
+3. **Analyze results** — identify the best trial and patterns across top trials (which param ranges are consistently good).
+4. **Refine and repeat** — narrow ranges by ~50% around the best region, reduce `n_startup_trials` (fewer random, more guided), and run again.
+5. **Alternate between LR and architecture** — run optimizer LR searches and architecture searches in alternation, using the best values from each as `base_config` for the next.
+
+Search space specs live in `optuna_search_spaces/` and support: `float` (with optional `log`, `step`), `int`, `categorical`, and `pow2_int` param types. A `base_config` dict sets fixed overrides applied to every trial.
+
 **What you CAN do:**
 - Modify `train.py` — this is the main experiment surface. Everything is fair game: model architecture, optimizer, hyperparameters, training loop, batch size, model size, etc.
 - Pass config overrides into `train.py` with `--config-file` or `--set KEY=VALUE`.
-- Run `optuna_search.py` to sweep a named or JSON-defined search space when hyperparameter search is the highest-value next step.
+- Run `optuna_search.py` to sweep a named or JSON-defined search space when hyperparameter search is the highest-value next step. Use `--n-gpus N` to parallelize across available GPUs.
+- Create new search space JSON specs in `optuna_search_spaces/` for custom searches.
 
 **What you CANNOT do:**
 - Modify `prepare.py`. It is read-only. It contains the fixed evaluation, data loading, tokenizer, and training constants (time budget, sequence length, etc).
@@ -105,8 +133,12 @@ LOOP FOREVER:
 2. **CLAIM** (collaborative only): `exp_key = coord.claim_experiment("description")`. If `None`, pick another idea. Up to 5 tries.
 3. Tune `train.py` with your experimental idea by directly hacking the code.
 4. git commit
-5. Run the experiment: `uv run train.py > run.log 2>&1` (redirect everything — do NOT use tee or let output flood your context)
-6. Read out the results: `grep "^val_bpb:\|^peak_vram_mb:\|^num_steps:\|^total_tokens_M:\|^mfu_percent:" run.log`
+5. Run the experiment:
+   - **Single run**: `uv run train.py > run.log 2>&1` (redirect everything — do NOT use tee or let output flood your context)
+   - **Optuna search**: `uv run optuna_search.py --search-space <name> --n-trials 16 --n-gpus 8` for parallel hyperparameter sweeps. Results are in `optuna_runs/<study>/logs/`.
+6. Read out the results:
+   - Single run: `grep "^val_bpb:\|^peak_vram_mb:\|^num_steps:\|^total_tokens_M:\|^mfu_percent:" run.log`
+   - Optuna: parse the study summary printed at the end, or inspect individual trial logs.
 7. If the grep output is empty, the run crashed. Run `tail -n 50 run.log` to read the Python stack trace and attempt a fix. If you can't get things to work after more than a few attempts, give up.
 8. Record the results in the tsv (NOTE: do not commit the results.tsv file, leave it untracked by git)
 9. Decide keep or discard. In collaborative mode, compare against the **global best** (from `coord.analyze_swarm()` or `coord.pull_best_config()`) and your **tier best** (`coord.pull_best_config_for_tier()`), not just your local branch. If val_bpb improved, keep the git commit. If equal or worse, git reset back.
